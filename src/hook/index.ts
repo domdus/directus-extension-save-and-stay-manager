@@ -128,6 +128,17 @@ async function ensureSaveAndStayField(services: any, getSchema: () => Promise<an
 	}
 }
 
+/** In a transaction Postgres aborts everything after a failed query, so a missing column is checked first. */
+async function readStoredField(db: any, field: string): Promise<unknown> {
+	try {
+		if (db.isTransaction && !(await db.schema.hasColumn('directus_settings', field))) return null;
+		const row = await db('directus_settings').select(field).first();
+		return row?.[field] ?? null;
+	} catch {
+		return null;
+	}
+}
+
 function getSettingsRows(payload: unknown): Record<string, any>[] | null {
 	if (Array.isArray(payload)) return payload;
 	if (payload && typeof payload === 'object' && Array.isArray((payload as any).data)) {
@@ -175,18 +186,19 @@ export default defineHook(({ filter, init, action }, { services, database, getSc
 			return payload;
 		}
 
+		// Internal reads have no accountability (requests always do), e.g. the snapshot for a revision.
+		// They need the stored value: a revision of a filtered one would lose the rules when reverted.
+		if (!accountability) return payload;
+
 		const rows = getSettingsRows(payload);
 		if (!rows?.length) return payload;
 
-		const access = await resolveUserAccessContext(database, accountability);
+		// Reads inside a transaction must use its connection; on SQLite there is no other one.
+		const db = context?.database ?? database;
 
-		let stored: unknown = null;
-		try {
-			const dbRow = await database('directus_settings').select(SAVE_AND_STAY_FIELD).first();
-			stored = dbRow?.[SAVE_AND_STAY_FIELD];
-		} catch {
-			stored = null;
-		}
+		const access = await resolveUserAccessContext(db, accountability);
+
+		const stored = await readStoredField(db, SAVE_AND_STAY_FIELD);
 
 		const config = normalizeConfig(stored);
 		const applicableRules = config.rules.filter((rule) => userMatchesRule(rule, access));

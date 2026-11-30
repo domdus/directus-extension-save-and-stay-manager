@@ -96,7 +96,7 @@
 				:style="{ '--v-divider-color': 'var(--theme--border-color-subdued)' }"
 			>
 				<template #icon><v-icon name="delete" /></template>
-				Remove extension data
+				Remove Extension Data
 			</v-divider>
 
 			<p class="explain">
@@ -112,10 +112,24 @@
 				<v-notice :type="result.type">{{ result.text }}</v-notice>
 			</div>
 
-			<v-button kind="danger" :loading="cleaning" :disabled="loading" @click="runCleanup">
-				Remove extension data
+			<v-button kind="danger" :loading="cleaning" :disabled="loading || cleaning" @click="confirmOpen = true">
+				Remove Extension Data
 			</v-button>
 		</div>
+
+		<v-dialog v-model="confirmOpen" @esc="confirmOpen = false">
+			<v-card>
+				<v-card-title>Remove Extension Data?</v-card-title>
+				<v-card-text>
+					This removes <code>directus_settings.{{ SAVE_AND_STAY_FIELD }}</code>, including all rules. Your content
+					and all other settings stay as they are. This cannot be undone.
+				</v-card-text>
+				<v-card-actions>
+					<v-button secondary :disabled="cleaning" @click="confirmOpen = false">Cancel</v-button>
+					<v-button kind="danger" :loading="cleaning" @click="runCleanup">Delete</v-button>
+				</v-card-actions>
+			</v-card>
+		</v-dialog>
 	</private-view>
 </template>
 
@@ -140,6 +154,7 @@ const marketplaceUrl = computed(() =>
 		: null,
 );
 const fileInput = ref<HTMLInputElement | null>(null);
+const confirmOpen = ref(false);
 const importing = ref(false);
 const importMessage = ref<{ type: 'success' | 'danger'; text: string } | null>(null);
 const result = ref<{ type: 'success' | 'danger'; text: string } | null>(null);
@@ -285,10 +300,18 @@ async function runCleanup() {
 		const outcome = await cleanupExtensionData();
 		result.value = {
 			type: 'success',
-			text: `Cleared value: ${outcome.clearedValue ? 'yes' : 'no'}; deleted field: ${outcome.deletedField ? 'yes' : 'no'}.`,
+			text: ['Cleanup finished.', outcome.clearedValue && 'Value cleared.', outcome.deletedField && 'Field removed.']
+				.filter(Boolean)
+				.join(' '),
 		};
 	} catch (error: any) {
-		result.value = { type: 'danger', text: error?.message || 'Cleanup failed' };
+		result.value = {
+			type: 'danger',
+			text: error?.response?.data?.errors?.[0]?.message || error?.message || 'Cleanup failed',
+		};
+	} finally {
+		// The outcome, or the error, shows on the page behind the dialog.
+		confirmOpen.value = false;
 	}
 }
 </script>

@@ -359,15 +359,24 @@ export function useSaveAndStayManager() {
 					[SAVE_AND_STAY_FIELD]: null,
 				});
 				clearedValue = true;
-			} catch {
-				// ignore
+			} catch (error: any) {
+				// The field may already be gone
+				const status = error?.response?.status;
+				const message = String(error?.response?.data?.errors?.[0]?.message || error?.message || '');
+				if (status !== 400 && status !== 403 && !/unknown|does not exist|forbidden/i.test(message)) {
+					throw error;
+				}
 			}
 
 			try {
 				await api.delete(`/fields/directus_settings/${SAVE_AND_STAY_FIELD}`);
 				deletedField = true;
-			} catch {
-				// ignore
+			} catch (error: any) {
+				if (error?.response?.status !== 404) {
+					throw error;
+				}
+				// Already removed
+				deletedField = true;
 			}
 
 			config.value = cloneDeep(EMPTY_SAVE_AND_STAY);
